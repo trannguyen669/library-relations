@@ -127,6 +127,58 @@ Response trên chứng minh API đọc dữ liệu lồng nhau qua TypeORM relat
 
 ## Code Execution Trace
 
+Trace luồng xử lý chính trong code:
+
+1. Tạo author qua `POST /authors`
+
+```text
+src/library/authors.controller.ts:18 -> @Post()
+src/library/authors.controller.ts:19 -> AuthorsController.create()
+src/library/authors.controller.ts:20 -> this.authorsService.create(dto)
+src/library/authors.service.ts:17 -> AuthorsService.create()
+src/library/authors.service.ts:18 -> authorRepository.create({ name: dto.name })
+src/library/authors.service.ts:23 -> authorRepository.save(author)
+src/library/authors.service.ts:25 -> trả { id, name }
+```
+
+2. Tạo tag qua `POST /tags`
+
+```text
+src/library/tags.controller.ts:15 -> @Post()
+src/library/tags.controller.ts:16 -> TagsController.create()
+src/library/tags.controller.ts:17 -> this.tagsService.create(dto)
+src/library/tags.service.ts:14 -> TagsService.create()
+src/library/tags.service.ts:15 -> tagRepository.create({ name: dto.name })
+src/library/tags.service.ts:20 -> tagRepository.save(tag)
+src/library/tags.service.ts:22 -> trả { id, name }
+```
+
+3. Tạo book và gắn quan hệ qua `POST /books`
+
+```text
+src/library/books.controller.ts:15 -> @Post()
+src/library/books.controller.ts:16 -> BooksController.create()
+src/library/books.controller.ts:17 -> this.booksService.create(dto)
+src/library/books.service.ts:25 -> BooksService.create()
+src/library/books.service.ts:27 -> authorRepository.findOneBy({ id: dto.authorId })
+src/library/books.service.ts:37 -> tagRepository.findBy({ id: In(dto.tagIds) })
+src/library/books.service.ts:55 -> bookRepository.create({ title, author, tags })
+src/library/books.service.ts:62 -> bookRepository.save(book)
+src/library/books.service.ts:64 -> trả { id, title, authorId, tagIds }
+```
+
+4. Đọc nested relation qua `GET /authors/:id`
+
+```text
+src/library/authors.controller.ts:23 -> @Get(':id')
+src/library/authors.controller.ts:24 -> AuthorsController.findOne()
+src/library/authors.controller.ts:27 -> this.authorsService.findOneWithBooks(id)
+src/library/authors.service.ts:31 -> AuthorsService.findOneWithBooks()
+src/library/authors.service.ts:32 -> authorRepository.findOne(...)
+src/library/authors.service.ts:37 -> relations: { books: { tags: true } }
+src/library/authors.service.ts:50 -> trả { id, name, books: [{ id, title, tags: [{ id, name }] }] }
+```
+
 Kiểm tra build:
 
 ```text
