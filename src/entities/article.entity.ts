@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   Entity,
   Index,
@@ -20,6 +21,7 @@ export interface ArticleMetadata {
 }
 
 @Entity({ name: 'article' })
+@Check('CHK_article_status', `"status" IN ('draft', 'published')`)
 export class Article {
   @PrimaryGeneratedColumn()
   id!: number;

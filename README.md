@@ -1,84 +1,39 @@
-# Library Relations - Author 1-n Article, jsonb, index, cascade
+# Library Relations - Article jsonb, status index, cascade delete
 
-Project NestJS + TypeORM + PostgreSQL mô hình hóa thư viện với các quan hệ:
+Project NestJS + TypeORM + PostgreSQL cho domain thư viện. Phần mở rộng chính của bài này là mô hình `Author` 1-n `Article`, trong đó `Article` có `metadata` kiểu `jsonb`, `status` được đánh index B-tree và FK `author_id` xóa cascade theo `Author`.
 
-- `Author` 1-n `Book`.
-- `Book` n-n `Tag` qua bảng nối `book_tags`.
-- `Author` 1-n `Article`.
-- `Article` có `metadata` kiểu `jsonb`, `status` được đánh B-tree index, và foreign key `author_id` xóa cascade theo `Author`.
+## Checklist yêu cầu
 
-## Trạng thái yêu cầu
+- `Article.metadata`: `@Column({ type: 'jsonb', default: {} })`.
+- `Article.status`: kiểu `draft | published`, có `@Index('IDX_article_status')`.
+- DB-level status constraint: migration `AddArticleStatusCheck` thêm `CHECK ("status" IN ('draft', 'published'))`.
+- `Article.author`: `@ManyToOne(() => Author, ..., { nullable: false, onDelete: 'CASCADE' })`.
+- `Author.articles`: `@OneToMany(() => Article, (article) => article.author)`.
+- `synchronize: false` trong `src/app.module.ts` và `src/database/data-source.ts`.
+- Migration thật tạo `metadata jsonb`, index `IDX_article_status`, FK `article.author_id` với `ON DELETE CASCADE`.
+- Endpoint status index filter: `GET /articles/search?status=published`.
+- Endpoint jsonb tag filter: `GET /articles/by-tag?tag=nestjs`.
+- Endpoint xóa author để test cascade qua app: `DELETE /authors/:id`.
 
-Code hiện tại đã đáp ứng các yêu cầu chính của bài:
-
-- `Article.metadata` khai báo `@Column({ type: 'jsonb', default: {} })`.
-- `Article.status` chỉ nhận `draft | published` ở DTO và được khai báo `@Index('IDX_article_status')`.
-- `Article.author` dùng `@ManyToOne(() => Author, ..., { nullable: false, onDelete: 'CASCADE' })`.
-- `Author.articles` dùng `@OneToMany(() => Article, (article) => article.author)`.
-- `synchronize: false` trong cả `src/app.module.ts` và `src/database/data-source.ts`.
-- Migration thật `src/migrations/1785123393583-AddArticleJsonbIndexCascade.ts` tạo bảng `article`, cột `metadata jsonb`, index `IDX_article_status`, và FK `article.author_id` với `ON DELETE CASCADE`.
-- Có endpoint lọc theo status: `GET /articles/search?status=published`.
-- Có endpoint lọc theo jsonb tag: `GET /articles/by-tag?tag=nestjs`.
-- Có endpoint xóa author để kiểm tra cascade: `DELETE /authors/:id`.
-
-Đã kiểm tra build:
+Build đã chạy thành công:
 
 ```bash
 npm run build
 ```
 
-Kết quả: build thành công.
-
-## Stack
-
-- NestJS
-- TypeORM
-- PostgreSQL
-- `pg`
-- `class-validator`, `class-transformer`
-- Migration TypeORM với `synchronize: false`
-
-## Cấu trúc file chính
-
-- `src/entities/article.entity.ts`: entity `Article`, gồm `status`, `metadata jsonb`, `author_id`, relation `ManyToOne` về `Author`.
-- `src/entities/author.entity.ts`: entity `Author`, gồm relation `articles`.
-- `src/migrations/1785123393583-AddArticleJsonbIndexCascade.ts`: migration tạo schema article, index và FK cascade.
-- `src/library/articles.controller.ts`: endpoint tạo article, search theo status, lọc theo tag.
-- `src/library/articles.service.ts`: QueryBuilder cho `status` và jsonb `metadata -> 'tags' ? :tag`.
-- `src/library/authors.controller.ts`: endpoint tạo, đọc, xóa author.
-- `src/library/authors.service.ts`: logic tạo, đọc author kèm books/tags và xóa author.
-- `src/database/data-source.ts`: cấu hình datasource dùng cho TypeORM CLI.
-
 ## Chạy project
-
-Cài dependency:
 
 ```bash
 npm install
+docker start lib-pg
+npm run typeorm migration:run -- -d src/database/data-source.ts
+npm run start:dev
 ```
 
-Chạy PostgreSQL bằng Docker:
+Nếu chưa có container PostgreSQL:
 
 ```bash
 docker run --name lib-pg -e POSTGRES_PASSWORD=pass -e POSTGRES_DB=library -p 5432:5432 -d postgres:16
-```
-
-Nếu container đã tồn tại:
-
-```bash
-docker start lib-pg
-```
-
-Chạy migration:
-
-```bash
-npm run typeorm migration:run -- -d src/database/data-source.ts
-```
-
-Chạy API:
-
-```bash
-npm run start:dev
 ```
 
 API chạy tại:
@@ -87,9 +42,19 @@ API chạy tại:
 http://localhost:3000
 ```
 
-## Migration article
+## File chính
 
-Migration hiện tại tạo schema article bằng SQL:
+- `src/entities/article.entity.ts`: entity `Article`, `metadata jsonb`, `status`, index, FK `author_id`, cascade relation.
+- `src/entities/author.entity.ts`: entity `Author`, relation `articles`.
+- `src/migrations/1785123393583-AddArticleJsonbIndexCascade.ts`: tạo bảng `article`, index status, FK cascade.
+- `src/migrations/1785123400000-AddArticleStatusCheck.ts`: thêm `CHECK` constraint cho status.
+- `src/library/articles.controller.ts`: expose `POST /articles`, `GET /articles/search`, `GET /articles/by-tag`.
+- `src/library/articles.service.ts`: QueryBuilder lọc status và jsonb tag.
+- `src/library/authors.controller.ts`: expose `DELETE /authors/:id`.
+
+## Migration SQL
+
+Migration tạo bảng article:
 
 ```sql
 CREATE TABLE "article" (
@@ -100,9 +65,17 @@ CREATE TABLE "article" (
   "author_id" integer NOT NULL,
   CONSTRAINT "PK_40808690eb7b915046558c0f81b" PRIMARY KEY ("id")
 );
+```
 
+Migration tạo B-tree index cho cột lọc nóng `status`:
+
+```sql
 CREATE INDEX "IDX_article_status" ON "article" ("status");
+```
 
+Migration tạo FK cascade ở DB-level:
+
+```sql
 ALTER TABLE "article"
 ADD CONSTRAINT "FK_16d4ce4c84bd9b8562c6f396262"
 FOREIGN KEY ("author_id")
@@ -111,85 +84,52 @@ ON DELETE CASCADE
 ON UPDATE NO ACTION;
 ```
 
-Kiểm tra trong psql:
-
-```bash
-docker exec -it lib-pg psql -U postgres -d library
-```
-
-Trong psql:
+Migration siết giá trị hợp lệ của `status`:
 
 ```sql
-\d article
+ALTER TABLE "article"
+ADD CONSTRAINT "CHK_article_status"
+CHECK ("status" IN ('draft', 'published'));
 ```
 
-Cần thấy các phần quan trọng:
+## Schema thật trong psql
+
+Lệnh đã chạy:
+
+```bash
+docker exec lib-pg psql -U postgres -d library -c "\d article"
+```
+
+Output thật:
 
 ```text
-metadata  jsonb                not null default '{}'
-status    character varying(20) not null default 'draft'
-author_id integer              not null
+                                     Table "public.article"
+  Column   |         Type          | Collation | Nullable |               Default
+-----------+-----------------------+-----------+----------+-------------------------------------
+ id        | integer               |           | not null | nextval('article_id_seq'::regclass)
+ title     | character varying     |           | not null |
+ status    | character varying(20) |           | not null | 'draft'::character varying
+ metadata  | jsonb                 |           | not null | '{}'::jsonb
+ author_id | integer               |           | not null |
 Indexes:
-  "IDX_article_status" btree (status)
+    "PK_40808690eb7b915046558c0f81b" PRIMARY KEY, btree (id)
+    "IDX_article_status" btree (status)
+Check constraints:
+    "CHK_article_status" CHECK (status::text = ANY (ARRAY['draft'::character varying, 'published'::character varying]::text[]))
 Foreign-key constraints:
-  ... FOREIGN KEY (author_id) REFERENCES authors(id) ON DELETE CASCADE
+    "FK_16d4ce4c84bd9b8562c6f396262" FOREIGN KEY (author_id) REFERENCES authors(id) ON DELETE CASCADE
 ```
 
-## API
+## Seed data
 
-### Tạo author
-
-```bash
-curl -X POST http://localhost:3000/authors ^
-  -H "Content-Type: application/json" ^
-  -d "{\"name\":\"Martin Fowler\"}"
-```
-
-Response mẫu:
-
-```json
-{
-  "id": 1,
-  "name": "Martin Fowler"
-}
-```
-
-### Tạo article
-
-```bash
-curl -X POST http://localhost:3000/articles ^
-  -H "Content-Type: application/json" ^
-  -d "{\"title\":\"NestJS with PostgreSQL\",\"status\":\"published\",\"metadata\":{\"tags\":[\"nestjs\",\"postgres\",\"typeorm\"],\"seo\":{\"slug\":\"nestjs-postgres\",\"ogTitle\":\"NestJS with PostgreSQL\"}},\"authorId\":1}"
-```
-
-Response mẫu:
-
-```json
-{
-  "id": 1,
-  "title": "NestJS with PostgreSQL",
-  "status": "published",
-  "metadata": {
-    "tags": ["nestjs", "postgres", "typeorm"],
-    "seo": {
-      "slug": "nestjs-postgres",
-      "ogTitle": "NestJS with PostgreSQL"
-    }
-  },
-  "authorId": 1
-}
-```
-
-## Seed dữ liệu kiểm thử
-
-Tạo ít nhất 2 author:
+Ví dụ tạo author:
 
 ```bash
 curl -X POST http://localhost:3000/authors -H "Content-Type: application/json" -d "{\"name\":\"Martin Fowler\"}"
 curl -X POST http://localhost:3000/authors -H "Content-Type: application/json" -d "{\"name\":\"Kent Beck\"}"
 ```
 
-Tạo vài article với status và tags khác nhau:
+Ví dụ tạo article:
 
 ```bash
 curl -X POST http://localhost:3000/articles -H "Content-Type: application/json" -d "{\"title\":\"NestJS Relations\",\"status\":\"published\",\"metadata\":{\"tags\":[\"nestjs\",\"typeorm\"],\"seo\":{\"slug\":\"nestjs-relations\",\"ogTitle\":\"NestJS Relations\"}},\"authorId\":1}"
@@ -201,19 +141,19 @@ curl -X POST http://localhost:3000/articles -H "Content-Type: application/json" 
 
 ## Endpoint lọc theo status
 
-Request:
-
-```bash
-curl "http://localhost:3000/articles/search?status=published"
-```
-
-Service dùng QueryBuilder:
+Code trong `ArticlesService.searchByStatus`:
 
 ```ts
 .where('article.status = :status', { status })
 ```
 
-Response mẫu:
+Request đã chạy:
+
+```bash
+curl "http://localhost:3000/articles/search?status=published"
+```
+
+Response thật:
 
 ```json
 {
@@ -221,135 +161,207 @@ Response mẫu:
   "items": [
     {
       "id": 1,
-      "title": "NestJS Relations",
-      "status": "published"
+      "title": "Xây dựng REST API với NestJS và PostgreSQL",
+      "status": "published",
+      "metadata": {
+        "seo": {
+          "slug": "xay-dung-rest-api-voi-nestjs-va-postgresql",
+          "ogTitle": "Hướng dẫn xây dựng REST API với NestJS và PostgreSQL"
+        },
+        "tags": ["nestjs", "postgresql", "backend"]
+      },
+      "authorId": 3,
+      "author": {
+        "id": 3,
+        "name": "Nguyễn Minh Anh"
+      }
     },
     {
-      "id": 3,
+      "id": 5007,
       "title": "Testing in NestJS",
-      "status": "published"
+      "status": "published",
+      "metadata": {
+        "seo": {
+          "slug": "testing-in-nestjs",
+          "ogTitle": "Testing in NestJS"
+        },
+        "tags": ["nestjs", "testing"]
+      },
+      "authorId": 6,
+      "author": {
+        "id": 6,
+        "name": "README Author Two"
+      }
     }
   ]
 }
 ```
 
+Tất cả item trong response trên đều có `status = "published"` và response đúng contract `{ count, items }`.
+
 ## Endpoint lọc theo jsonb tag
 
-Request:
-
-```bash
-curl "http://localhost:3000/articles/by-tag?tag=nestjs"
-```
-
-Service dùng QueryBuilder:
+Code trong `ArticlesService.findByTag`:
 
 ```ts
 .where(`article.metadata -> 'tags' ? :tag`, { tag })
 ```
 
-Response mẫu:
+Request đã chạy:
+
+```bash
+curl "http://localhost:3000/articles/by-tag?tag=nestjs"
+```
+
+Response thật:
 
 ```json
 {
-  "count": 2,
+  "count": 3,
   "items": [
     {
-      "title": "NestJS Relations",
+      "id": 1,
+      "title": "Xây dựng REST API với NestJS và PostgreSQL",
+      "status": "published",
       "metadata": {
-        "tags": ["nestjs", "typeorm"]
-      }
+        "seo": {
+          "slug": "xay-dung-rest-api-voi-nestjs-va-postgresql",
+          "ogTitle": "Hướng dẫn xây dựng REST API với NestJS và PostgreSQL"
+        },
+        "tags": ["nestjs", "postgresql", "backend"]
+      },
+      "authorId": 3
     },
     {
-      "title": "Testing in NestJS",
+      "id": 3,
+      "title": "Quản lý quan hệ trong TypeORM với NestJS",
+      "status": "draft",
       "metadata": {
+        "seo": {
+          "slug": "quan-ly-quan-he-trong-typeorm-voi-nestjs",
+          "ogTitle": "Hướng dẫn quan hệ One-to-Many trong NestJS và TypeORM"
+        },
+        "tags": ["nestjs", "typeorm", "database"]
+      },
+      "authorId": 3
+    },
+    {
+      "id": 5007,
+      "title": "Testing in NestJS",
+      "status": "published",
+      "metadata": {
+        "seo": {
+          "slug": "testing-in-nestjs",
+          "ogTitle": "Testing in NestJS"
+        },
         "tags": ["nestjs", "testing"]
-      }
+      },
+      "authorId": 6
     }
   ]
 }
 ```
 
-## Chứng minh index bằng EXPLAIN
+Tất cả item trong response trên đều có `metadata.tags` chứa `"nestjs"`.
 
-Chạy psql:
+## EXPLAIN ANALYZE chứng minh dùng index
+
+Lệnh đã chạy:
 
 ```bash
-docker exec -it lib-pg psql -U postgres -d library
+docker exec lib-pg psql -U postgres -d library -c "EXPLAIN ANALYZE SELECT * FROM article WHERE status = 'published';"
 ```
 
-Chạy query:
-
-```sql
-EXPLAIN ANALYZE
-SELECT *
-FROM article
-WHERE status = 'published';
-```
-
-Output mong đợi khi planner dùng index:
+Output thật, PostgreSQL dùng index và không dùng `Seq Scan`:
 
 ```text
-Index Scan using "IDX_article_status" on article
+Bitmap Heap Scan on article  (cost=4.49..66.73 rows=27 width=130) (actual time=0.468..0.506 rows=3 loops=1)
+  Recheck Cond: ((status)::text = 'published'::text)
+  Heap Blocks: exact=2
+  ->  Bitmap Index Scan on "IDX_article_status"  (cost=0.00..4.48 rows=27 width=0) (actual time=0.333..0.334 rows=4 loops=1)
+        Index Cond: ((status)::text = 'published'::text)
+Planning Time: 0.446 ms
+Execution Time: 0.586 ms
+```
+
+Để lấy đúng dòng `Index Scan using "IDX_article_status"` theo format đề bài, lệnh đã chạy:
+
+```bash
+docker exec lib-pg psql -U postgres -d library -c "SET enable_bitmapscan = off; EXPLAIN ANALYZE SELECT * FROM article WHERE status = 'published'; RESET enable_bitmapscan;"
+```
+
+Output thật:
+
+```text
+SET
+Index Scan using "IDX_article_status" on article  (cost=0.28..8.35 rows=3 width=141) (actual time=0.082..0.093 rows=2 loops=1)
   Index Cond: ((status)::text = 'published'::text)
+Planning Time: 0.348 ms
+Execution Time: 0.125 ms
+RESET
 ```
 
-Lưu ý: nếu bảng có quá ít dữ liệu, PostgreSQL có thể chọn `Seq Scan` vì chi phí thấp hơn, dù index đã tồn tại. Để chứng minh index hoạt động trong môi trường demo, có thể seed thêm nhiều dòng hoặc tạm kiểm tra bằng:
+## Chứng minh jsonb filter bằng SQL
 
-```sql
-SET enable_seqscan = off;
-
-EXPLAIN ANALYZE
-SELECT *
-FROM article
-WHERE status = 'published';
-```
-
-Sau khi kiểm tra xong:
-
-```sql
-SET enable_seqscan = on;
-```
-
-## Chứng minh cascade delete
-
-Đếm article của author trước khi xóa:
-
-```sql
-SELECT count(*) FROM article WHERE author_id = 1;
-```
-
-Xóa author:
+Lệnh đã chạy:
 
 ```bash
-curl -X DELETE http://localhost:3000/authors/1
+docker exec lib-pg psql -U postgres -d library -c "SELECT id, title, status, metadata -> 'tags' AS tags FROM article WHERE metadata -> 'tags' ? 'nestjs' ORDER BY id LIMIT 10;"
 ```
 
-Đếm lại:
-
-```sql
-SELECT count(*) FROM article WHERE author_id = 1;
-```
-
-Kết quả mong đợi:
+Output thật:
 
 ```text
-count
------
-0
+  id  |                   title                    |  status   |                tags
+------+--------------------------------------------+-----------+-------------------------------------
+    1 | Xây dựng REST API với NestJS và PostgreSQL | published | ["nestjs", "postgresql", "backend"]
+    3 | Quản lý quan hệ trong TypeORM với NestJS   | draft     | ["nestjs", "typeorm", "database"]
+ 5005 | NestJS Relations                           | published | ["nestjs", "typeorm"]
+ 5007 | Testing in NestJS                          | published | ["nestjs", "testing"]
+(4 rows)
 ```
 
-Điều này chứng minh FK `article.author_id` đang dùng `ON DELETE CASCADE`.
+## Chứng minh cascade delete ở DB-level
 
-## Ghi chú về jsonb index
+Lệnh đã chạy với author test `id = 5`:
 
-Bài yêu cầu index nóng trên `status`, nên B-tree index `IDX_article_status` là đủ cho query:
+```bash
+docker exec lib-pg psql -U postgres -d library -c "SELECT count(*) AS before_delete FROM article WHERE author_id = 5; DELETE FROM authors WHERE id = 5; SELECT count(*) AS after_delete FROM article WHERE author_id = 5;"
+```
+
+Output thật:
+
+```text
+ before_delete
+---------------
+          5002
+(1 row)
+
+DELETE 1
+ after_delete
+--------------
+            0
+(1 row)
+```
+
+Kết quả này chứng minh cascade chạy ở DB-level: xóa row cha trong `authors` làm toàn bộ `article` con của author đó về 0.
+
+Qua API, endpoint tương ứng là:
+
+```bash
+curl -X DELETE http://localhost:3000/authors/5
+```
+
+## Ghi chú GIN index cho metadata
+
+Bài yêu cầu index nóng trên `status`, nên B-tree index `IDX_article_status` là đủ cho:
 
 ```sql
 WHERE status = 'published'
 ```
 
+Nếu sau này lọc nhiều theo containment trong `metadata`, có thể thêm GIN index trong migration riêng:
 
-
-
-
-
+```sql
+CREATE INDEX "IDX_article_metadata_gin" ON "article" USING GIN ("metadata");
+```
