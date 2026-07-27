@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -26,4 +27,11 @@ export class AuthorsController {
   ) {
     return this.authorsService.findOneWithBooks(id);
   }
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number) {
+  return this.authorsService.remove(id);
+}
+
+  
+
 }

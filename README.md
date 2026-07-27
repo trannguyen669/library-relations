@@ -1,24 +1,55 @@
-# Library Relations
+# Library Relations - Author 1-n Article, jsonb, index, cascade
 
-## Challenge description
+Project NestJS + TypeORM + PostgreSQL mô hình hóa thư viện với các quan hệ:
 
-Dự án này mô hình hóa domain thư viện bằng NestJS, TypeORM và PostgreSQL thật chạy qua Docker.
+- `Author` 1-n `Book`.
+- `Book` n-n `Tag` qua bảng nối `book_tags`.
+- `Author` 1-n `Article`.
+- `Article` có `metadata` kiểu `jsonb`, `status` được đánh B-tree index, và foreign key `author_id` xóa cascade theo `Author`.
 
-Các quan hệ cần có:
+## Trạng thái yêu cầu
 
-- `Author` có nhiều `Book` bằng `@OneToMany(() => Book)`.
-- `Book` thuộc về một `Author` bằng `@ManyToOne(() => Author)` và là phía sở hữu khóa ngoại `authorId`.
-- `Book` có nhiều `Tag` qua quan hệ nhiều-nhiều bằng `@ManyToMany(() => Tag)` và `@JoinTable()`.
-- Bảng nối nhiều-nhiều được đặt tên rõ ràng là `book_tags`.
+Code hiện tại đã đáp ứng các yêu cầu chính của bài:
 
-Các endpoint cần có:
+- `Article.metadata` khai báo `@Column({ type: 'jsonb', default: {} })`.
+- `Article.status` chỉ nhận `draft | published` ở DTO và được khai báo `@Index('IDX_article_status')`.
+- `Article.author` dùng `@ManyToOne(() => Author, ..., { nullable: false, onDelete: 'CASCADE' })`.
+- `Author.articles` dùng `@OneToMany(() => Article, (article) => article.author)`.
+- `synchronize: false` trong cả `src/app.module.ts` và `src/database/data-source.ts`.
+- Migration thật `src/migrations/1785123393583-AddArticleJsonbIndexCascade.ts` tạo bảng `article`, cột `metadata jsonb`, index `IDX_article_status`, và FK `article.author_id` với `ON DELETE CASCADE`.
+- Có endpoint lọc theo status: `GET /articles/search?status=published`.
+- Có endpoint lọc theo jsonb tag: `GET /articles/by-tag?tag=nestjs`.
+- Có endpoint xóa author để kiểm tra cascade: `DELETE /authors/:id`.
 
-- `POST /authors` nhận `{ "name": string }` và trả `{ "id": number, "name": string }`.
-- `POST /tags` nhận `{ "name": string }` và trả `{ "id": number, "name": string }`.
-- `POST /books` nhận `{ "title": string, "authorId": number, "tagIds": number[] }` và trả `{ "id": number, "title": string, "authorId": number, "tagIds": number[] }`.
-- `GET /authors/:id` trả `{ "id": number, "name": string, "books": [{ "id": number, "title": string, "tags": [{ "id": number, "name": string }] }] }`.
+Đã kiểm tra build:
 
-## How to run
+```bash
+npm run build
+```
+
+Kết quả: build thành công.
+
+## Stack
+
+- NestJS
+- TypeORM
+- PostgreSQL
+- `pg`
+- `class-validator`, `class-transformer`
+- Migration TypeORM với `synchronize: false`
+
+## Cấu trúc file chính
+
+- `src/entities/article.entity.ts`: entity `Article`, gồm `status`, `metadata jsonb`, `author_id`, relation `ManyToOne` về `Author`.
+- `src/entities/author.entity.ts`: entity `Author`, gồm relation `articles`.
+- `src/migrations/1785123393583-AddArticleJsonbIndexCascade.ts`: migration tạo schema article, index và FK cascade.
+- `src/library/articles.controller.ts`: endpoint tạo article, search theo status, lọc theo tag.
+- `src/library/articles.service.ts`: QueryBuilder cho `status` và jsonb `metadata -> 'tags' ? :tag`.
+- `src/library/authors.controller.ts`: endpoint tạo, đọc, xóa author.
+- `src/library/authors.service.ts`: logic tạo, đọc author kèm books/tags và xóa author.
+- `src/database/data-source.ts`: cấu hình datasource dùng cho TypeORM CLI.
+
+## Chạy project
 
 Cài dependency:
 
@@ -32,13 +63,19 @@ Chạy PostgreSQL bằng Docker:
 docker run --name lib-pg -e POSTGRES_PASSWORD=pass -e POSTGRES_DB=library -p 5432:5432 -d postgres:16
 ```
 
-Nếu container `lib-pg` đã tồn tại, chạy lại bằng:
+Nếu container đã tồn tại:
 
 ```bash
 docker start lib-pg
 ```
 
-Chạy API ở chế độ development:
+Chạy migration:
+
+```bash
+npm run typeorm migration:run -- -d src/database/data-source.ts
+```
+
+Chạy API:
 
 ```bash
 npm run start:dev
@@ -50,188 +87,269 @@ API chạy tại:
 http://localhost:3000
 ```
 
-Kiểm tra build:
+## Migration article
 
-```bash
-npm run build
+Migration hiện tại tạo schema article bằng SQL:
+
+```sql
+CREATE TABLE "article" (
+  "id" SERIAL NOT NULL,
+  "title" character varying NOT NULL,
+  "status" character varying(20) NOT NULL DEFAULT 'draft',
+  "metadata" jsonb NOT NULL DEFAULT '{}',
+  "author_id" integer NOT NULL,
+  CONSTRAINT "PK_40808690eb7b915046558c0f81b" PRIMARY KEY ("id")
+);
+
+CREATE INDEX "IDX_article_status" ON "article" ("status");
+
+ALTER TABLE "article"
+ADD CONSTRAINT "FK_16d4ce4c84bd9b8562c6f396262"
+FOREIGN KEY ("author_id")
+REFERENCES "authors"("id")
+ON DELETE CASCADE
+ON UPDATE NO ACTION;
 ```
 
-## Architecture/Stack
-
-- Framework: NestJS
-- ORM: TypeORM
-- Database: PostgreSQL 16 qua Docker
-- Database driver: `pg`
-- Validation: `class-validator`, `class-transformer` và global `ValidationPipe`
-
-Các file chính:
-
-- `src/entities/author.entity.ts`: khai báo bảng `authors` và quan hệ một-nhiều `Author -> Book`.
-- `src/entities/book.entity.ts`: khai báo bảng `books`, khóa ngoại `authorId` và bảng nối `book_tags`.
-- `src/entities/tag.entity.ts`: khai báo bảng `tags` và phía inverse của quan hệ nhiều-nhiều.
-- `src/app.module.ts`: cấu hình kết nối TypeORM tới PostgreSQL với `synchronize: true` cho demo.
-- `src/library/authors.service.ts`: tạo author và đọc author kèm nested `books.tags`.
-- `src/library/books.service.ts`: tìm author và tags bằng repository trước khi lưu book với quan hệ đúng.
-- `src/library/tags.service.ts`: tạo tag.
-
-## Smoke Test
-
-Các lệnh đã dùng:
+Kiểm tra trong psql:
 
 ```bash
-curl -X POST http://localhost:3000/authors \
-  -H "Content-Type: application/json" \
-  -d "{\"name\":\"George Orwell\"}"
-
-curl -X POST http://localhost:3000/tags \
-  -H "Content-Type: application/json" \
-  -d "{\"name\":\"Dystopian\"}"
-
-curl -X POST http://localhost:3000/tags \
-  -H "Content-Type: application/json" \
-  -d "{\"name\":\"Classic\"}"
-
-curl -X POST http://localhost:3000/books \
-  -H "Content-Type: application/json" \
-  -d "{\"title\":\"1984\",\"authorId\":2,\"tagIds\":[3,4]}"
-
-curl http://localhost:3000/authors/2
+docker exec -it lib-pg psql -U postgres -d library
 ```
 
-Response thật của `GET /authors/2`:
+Trong psql:
+
+```sql
+\d article
+```
+
+Cần thấy các phần quan trọng:
+
+```text
+metadata  jsonb                not null default '{}'
+status    character varying(20) not null default 'draft'
+author_id integer              not null
+Indexes:
+  "IDX_article_status" btree (status)
+Foreign-key constraints:
+  ... FOREIGN KEY (author_id) REFERENCES authors(id) ON DELETE CASCADE
+```
+
+## API
+
+### Tạo author
+
+```bash
+curl -X POST http://localhost:3000/authors ^
+  -H "Content-Type: application/json" ^
+  -d "{\"name\":\"Martin Fowler\"}"
+```
+
+Response mẫu:
 
 ```json
 {
-  "id": 2,
-  "name": "George Orwell",
-  "books": [
+  "id": 1,
+  "name": "Martin Fowler"
+}
+```
+
+### Tạo article
+
+```bash
+curl -X POST http://localhost:3000/articles ^
+  -H "Content-Type: application/json" ^
+  -d "{\"title\":\"NestJS with PostgreSQL\",\"status\":\"published\",\"metadata\":{\"tags\":[\"nestjs\",\"postgres\",\"typeorm\"],\"seo\":{\"slug\":\"nestjs-postgres\",\"ogTitle\":\"NestJS with PostgreSQL\"}},\"authorId\":1}"
+```
+
+Response mẫu:
+
+```json
+{
+  "id": 1,
+  "title": "NestJS with PostgreSQL",
+  "status": "published",
+  "metadata": {
+    "tags": ["nestjs", "postgres", "typeorm"],
+    "seo": {
+      "slug": "nestjs-postgres",
+      "ogTitle": "NestJS with PostgreSQL"
+    }
+  },
+  "authorId": 1
+}
+```
+
+## Seed dữ liệu kiểm thử
+
+Tạo ít nhất 2 author:
+
+```bash
+curl -X POST http://localhost:3000/authors -H "Content-Type: application/json" -d "{\"name\":\"Martin Fowler\"}"
+curl -X POST http://localhost:3000/authors -H "Content-Type: application/json" -d "{\"name\":\"Kent Beck\"}"
+```
+
+Tạo vài article với status và tags khác nhau:
+
+```bash
+curl -X POST http://localhost:3000/articles -H "Content-Type: application/json" -d "{\"title\":\"NestJS Relations\",\"status\":\"published\",\"metadata\":{\"tags\":[\"nestjs\",\"typeorm\"],\"seo\":{\"slug\":\"nestjs-relations\",\"ogTitle\":\"NestJS Relations\"}},\"authorId\":1}"
+
+curl -X POST http://localhost:3000/articles -H "Content-Type: application/json" -d "{\"title\":\"Draft TypeORM Notes\",\"status\":\"draft\",\"metadata\":{\"tags\":[\"typeorm\",\"postgres\"],\"seo\":{\"slug\":\"draft-typeorm-notes\",\"ogTitle\":\"Draft TypeORM Notes\"}},\"authorId\":1}"
+
+curl -X POST http://localhost:3000/articles -H "Content-Type: application/json" -d "{\"title\":\"Testing in NestJS\",\"status\":\"published\",\"metadata\":{\"tags\":[\"nestjs\",\"testing\"],\"seo\":{\"slug\":\"testing-in-nestjs\",\"ogTitle\":\"Testing in NestJS\"}},\"authorId\":2}"
+```
+
+## Endpoint lọc theo status
+
+Request:
+
+```bash
+curl "http://localhost:3000/articles/search?status=published"
+```
+
+Service dùng QueryBuilder:
+
+```ts
+.where('article.status = :status', { status })
+```
+
+Response mẫu:
+
+```json
+{
+  "count": 2,
+  "items": [
     {
-      "id": 2,
-      "title": "1984",
-      "tags": [
-        {
-          "id": 3,
-          "name": "Dystopian"
-        },
-        {
-          "id": 4,
-          "name": "Classic"
-        }
-      ]
+      "id": 1,
+      "title": "NestJS Relations",
+      "status": "published"
+    },
+    {
+      "id": 3,
+      "title": "Testing in NestJS",
+      "status": "published"
     }
   ]
 }
 ```
 
-Response trên chứng minh API đọc dữ liệu lồng nhau qua TypeORM relations theo luồng `author -> books -> tags`.
+## Endpoint lọc theo jsonb tag
 
-## Code Execution Trace
+Request:
 
-Trace luồng xử lý chính trong code:
-
-1. Tạo author qua `POST /authors`
-
-```text
-src/library/authors.controller.ts:18 -> @Post()
-src/library/authors.controller.ts:19 -> AuthorsController.create()
-src/library/authors.controller.ts:20 -> this.authorsService.create(dto)
-src/library/authors.service.ts:17 -> AuthorsService.create()
-src/library/authors.service.ts:18 -> authorRepository.create({ name: dto.name })
-src/library/authors.service.ts:23 -> authorRepository.save(author)
-src/library/authors.service.ts:25 -> trả { id, name }
+```bash
+curl "http://localhost:3000/articles/by-tag?tag=nestjs"
 ```
 
-2. Tạo tag qua `POST /tags`
+Service dùng QueryBuilder:
 
-```text
-src/library/tags.controller.ts:15 -> @Post()
-src/library/tags.controller.ts:16 -> TagsController.create()
-src/library/tags.controller.ts:17 -> this.tagsService.create(dto)
-src/library/tags.service.ts:14 -> TagsService.create()
-src/library/tags.service.ts:15 -> tagRepository.create({ name: dto.name })
-src/library/tags.service.ts:20 -> tagRepository.save(tag)
-src/library/tags.service.ts:22 -> trả { id, name }
+```ts
+.where(`article.metadata -> 'tags' ? :tag`, { tag })
 ```
 
-3. Tạo book và gắn quan hệ qua `POST /books`
+Response mẫu:
 
-```text
-src/library/books.controller.ts:15 -> @Post()
-src/library/books.controller.ts:16 -> BooksController.create()
-src/library/books.controller.ts:17 -> this.booksService.create(dto)
-src/library/books.service.ts:25 -> BooksService.create()
-src/library/books.service.ts:27 -> authorRepository.findOneBy({ id: dto.authorId })
-src/library/books.service.ts:37 -> tagRepository.findBy({ id: In(dto.tagIds) })
-src/library/books.service.ts:55 -> bookRepository.create({ title, author, tags })
-src/library/books.service.ts:62 -> bookRepository.save(book)
-src/library/books.service.ts:64 -> trả { id, title, authorId, tagIds }
+```json
+{
+  "count": 2,
+  "items": [
+    {
+      "title": "NestJS Relations",
+      "metadata": {
+        "tags": ["nestjs", "typeorm"]
+      }
+    },
+    {
+      "title": "Testing in NestJS",
+      "metadata": {
+        "tags": ["nestjs", "testing"]
+      }
+    }
+  ]
+}
 ```
 
-4. Đọc nested relation qua `GET /authors/:id`
+## Chứng minh index bằng EXPLAIN
 
-```text
-src/library/authors.controller.ts:23 -> @Get(':id')
-src/library/authors.controller.ts:24 -> AuthorsController.findOne()
-src/library/authors.controller.ts:27 -> this.authorsService.findOneWithBooks(id)
-src/library/authors.service.ts:31 -> AuthorsService.findOneWithBooks()
-src/library/authors.service.ts:32 -> authorRepository.findOne(...)
-src/library/authors.service.ts:37 -> relations: { books: { tags: true } }
-src/library/authors.service.ts:50 -> trả { id, name, books: [{ id, title, tags: [{ id, name }] }] }
+Chạy psql:
+
+```bash
+docker exec -it lib-pg psql -U postgres -d library
 ```
 
-Kiểm tra build:
+Chạy query:
 
-```text
-> library-relations@0.0.1 build
-> nest build
+```sql
+EXPLAIN ANALYZE
+SELECT *
+FROM article
+WHERE status = 'published';
 ```
 
-Kết quả: build thành công.
-
-Kiểm tra runtime:
+Output mong đợi khi planner dùng index:
 
 ```text
-[NestApplication] Nest application successfully started
-Mapped {/authors, POST} route
-Mapped {/authors/:id, GET} route
-Mapped {/tags, POST} route
-Mapped {/books, POST} route
+Index Scan using "IDX_article_status" on article
+  Index Cond: ((status)::text = 'published'::text)
 ```
 
-Kiểm tra schema PostgreSQL:
+Lưu ý: nếu bảng có quá ít dữ liệu, PostgreSQL có thể chọn `Seq Scan` vì chi phí thấp hơn, dù index đã tồn tại. Để chứng minh index hoạt động trong môi trường demo, có thể seed thêm nhiều dòng hoặc tạm kiểm tra bằng:
+
+```sql
+SET enable_seqscan = off;
+
+EXPLAIN ANALYZE
+SELECT *
+FROM article
+WHERE status = 'published';
+```
+
+Sau khi kiểm tra xong:
+
+```sql
+SET enable_seqscan = on;
+```
+
+## Chứng minh cascade delete
+
+Đếm article của author trước khi xóa:
+
+```sql
+SELECT count(*) FROM article WHERE author_id = 1;
+```
+
+Xóa author:
+
+```bash
+curl -X DELETE http://localhost:3000/authors/1
+```
+
+Đếm lại:
+
+```sql
+SELECT count(*) FROM article WHERE author_id = 1;
+```
+
+Kết quả mong đợi:
 
 ```text
-List of relations
-authors
-book_tags
-books
-tags
+count
+-----
+0
 ```
 
-Bảng `books`:
+Điều này chứng minh FK `article.author_id` đang dùng `ON DELETE CASCADE`.
 
-```text
-authorId integer not null
-Foreign key: authorId references authors(id) on delete restrict
-Index: IDX_books_authorId
+## Ghi chú về jsonb index
+
+Bài yêu cầu index nóng trên `status`, nên B-tree index `IDX_article_status` là đủ cho query:
+
+```sql
+WHERE status = 'published'
 ```
 
-Bảng `book_tags`:
 
-```text
-bookId integer not null
-tagId integer not null
-Primary key: (bookId, tagId)
-Foreign key: bookId references books(id)
-Foreign key: tagId references tags(id)
-```
 
-## Design Decisions
 
-- `@JoinTable()` chỉ được đặt ở phía `Book` của quan hệ nhiều-nhiều để TypeORM chỉ tạo một bảng nối.
-- Bảng nối được đặt tên là `book_tags`, hai cột là `bookId` và `tagId` để schema dễ đọc và đúng yêu cầu.
-- `Book` có cột `authorId` rõ ràng, đồng thời khai báo relation `author` bằng `@ManyToOne` và `@JoinColumn({ name: 'authorId' })`.
-- `GET /authors/:id` dùng `relations: { books: { tags: true } }` để TypeORM tự nạp nested relation, thay vì tự ghép dữ liệu bằng nhiều vòng query thủ công.
-- `BooksService.create` kiểm tra author tồn tại và kiểm tra đủ toàn bộ tag trong `tagIds` trước khi lưu book.
-- Global `ValidationPipe` bật `whitelist`, `forbidNonWhitelisted` và `transform` để validate DTO input và hỗ trợ chuyển đổi dữ liệu đầu vào.
-- `synchronize: true` được bật cho mục đích demo để TypeORM tự tạo bảng. Khi lên production nên tắt `synchronize` và dùng migration.
+
+

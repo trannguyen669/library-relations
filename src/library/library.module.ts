@@ -9,12 +9,15 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Author } from 'src/entities/author.entity';
 import { Book } from 'src/entities/book.entity';
 import { Tag } from 'src/entities/tag.entity';
+import { Article } from 'src/entities/article.entity';
+import { ArticlesController } from './articles.controller';
+import { ArticlesService } from './articles.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Author, Book, Tag])
+    TypeOrmModule.forFeature([Author, Book, Tag, Article])
   ],
-  controllers: [AuthorsController, TagsController, BooksController],
-  providers: [AuthorsService, TagsService, BooksService]
+  controllers: [AuthorsController, TagsController, BooksController, ArticlesController  ],
+  providers: [AuthorsService, TagsService, BooksService, ArticlesService],
 })
 export class LibraryModule {}

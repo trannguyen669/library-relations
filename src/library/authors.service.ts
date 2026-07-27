@@ -62,4 +62,19 @@ export class AuthorsService {
       })),
     };
   }
+  async remove(id: number) {
+  const result = await this.authorRepository.delete(id);
+
+  if (result.affected === 0) {
+    throw new NotFoundException(
+      `Author with id ${id} not found`,
+    );
+  }
+
+  return {
+    message: 'Author deleted successfully',
+    authorId: id,
+  };
+}
+
 }

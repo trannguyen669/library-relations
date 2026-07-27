@@ -5,6 +5,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { Book } from './book.entity';
+import { Article } from './article.entity';
 
 @Entity({ name: 'authors' })
 export class Author {
@@ -16,4 +17,7 @@ export class Author {
 
   @OneToMany(() => Book, (book) => book.author)
   books!: Book[];
+
+  @OneToMany(() => Article, (article) => article.author)
+  articles!: Article[];
 }

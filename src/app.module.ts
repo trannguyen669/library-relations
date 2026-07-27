@@ -6,6 +6,7 @@ import { Tag } from './entities/tag.entity';
 import { Book } from './entities/book.entity';
 import { Author } from './entities/author.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Article } from './entities/article.entity';
 
 @Module({
   imports: [
@@ -17,9 +18,9 @@ import { TypeOrmModule } from '@nestjs/typeorm';
       password: 'pass',
       database: 'library',
 
-      entities: [Author, Book, Tag],
+      entities: [Author, Book, Tag, Article],
 
-      synchronize: true,
+      synchronize: false,
     }),
     LibraryModule],
   controllers: [AppController],
